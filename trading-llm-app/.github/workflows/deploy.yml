@@ -1,0 +1,98 @@
+﻿name: Deploy — Produção AWS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "infra/**"
+      - ".github/workflows/deploy.yml"
+
+env:
+  AWS_REGION:   us-east-1
+  ECR_REGISTRY: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.us-east-1.amazonaws.com
+  ECR_REPO:     trading-llm-api
+  IMAGE_TAG:    ${{ github.sha }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # ── AWS Auth ────────────────────────────────────────────────────────────
+      - name: Configurar credenciais AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id:     ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region:            ${{ env.AWS_REGION }}
+
+      # ── Build e Push no ECR ─────────────────────────────────────────────────
+      - name: Login no Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build, tag e push da imagem
+        run: |
+          docker build -t $ECR_REGISTRY/$ECR_REPO:$IMAGE_TAG \
+                       -t $ECR_REGISTRY/$ECR_REPO:latest \
+                       ./backend
+          docker push $ECR_REGISTRY/$ECR_REPO:$IMAGE_TAG
+          docker push $ECR_REGISTRY/$ECR_REPO:latest
+          echo "image=$ECR_REGISTRY/$ECR_REPO:$IMAGE_TAG" >> $GITHUB_OUTPUT
+
+      # ── Deploy na EC2 via SSH ───────────────────────────────────────────────
+      - name: Deploy na EC2
+        uses: appleboy/ssh-action@v1
+        with:
+          host:     ${{ secrets.EC2_HOST }}
+          username: ubuntu
+          key:      ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            set -e
+            cd ~/app
+
+            echo "🔄 Atualizando código..."
+            git pull origin main
+
+            echo "🔑 Login no ECR..."
+            aws ecr get-login-password --region us-east-1 | \
+              docker login --username AWS --password-stdin ${{ env.ECR_REGISTRY }}
+
+            echo "📦 Pull da nova imagem..."
+            docker pull ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPO }}:${{ env.IMAGE_TAG }}
+
+            echo "🚀 Reiniciando serviços..."
+            cd infra
+            IMAGE_TAG=${{ env.IMAGE_TAG }} \
+            ECR_REGISTRY=${{ env.ECR_REGISTRY }} \
+            docker-compose up -d --no-deps api
+
+            echo "⏳ Aguardando health check..."
+            sleep 15
+            curl -f http://localhost:8000/health || exit 1
+
+            echo "✅ Deploy concluído!"
+
+      # ── Notificação de Sucesso ──────────────────────────────────────────────
+      - name: Notificar deploy
+        if: success()
+        uses: 8398a7/action-slack@v3
+        with:
+          status: success
+          text: "✅ Deploy *trading-llm-api* concluído! Versão: `${{ env.IMAGE_TAG }}`"
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK }}
+
+      - name: Notificar falha
+        if: failure()
+        uses: 8398a7/action-slack@v3
+        with:
+          status: failure
+          text: "❌ Deploy *trading-llm-api* FALHOU! Branch: `main`"
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK }}

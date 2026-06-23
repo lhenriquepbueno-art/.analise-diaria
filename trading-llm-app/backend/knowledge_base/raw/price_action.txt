@@ -1,0 +1,25 @@
+﻿# PRICE ACTION E PADRÕES DE CANDLE
+
+## Padrões de Reversão de Alta
+- Martelo (Hammer): corpo pequeno no topo, sombra inferior longa — reversão de alta em suporte
+- Engolfo de Alta: candle verde engole candle vermelho anterior — forte sinal de compra
+- Morning Star: três candles, reversão após queda — compra confirmada no terceiro candle
+- Pinbar de Alta: sombra inferior muito longa, fechamento próximo da máxima
+
+## Padrões de Reversão de Baixa
+- Shooting Star: corpo pequeno na base, sombra superior longa — reversão de baixa em resistência
+- Engolfo de Baixa: candle vermelho engole candle verde anterior — forte sinal de venda
+- Evening Star: três candles, reversão após alta — venda confirmada no terceiro candle
+- Pinbar de Baixa: sombra superior muito longa, fechamento próximo da mínima
+
+## Padrões de Continuação
+- Inside Bar: candle dentro do range do anterior — acumulação, esperar rompimento
+- Three White Soldiers: três candles verdes consecutivos — forte tendência de alta
+- Three Black Crows: três candles vermelhos consecutivos — forte tendência de baixa
+
+## Dólar Futuro — Características Específicas
+- Horário de maior liquidez: 9h15 - 11h00 e 14h30 - 17h00
+- Impacto imediato de dados americanos (CPI, NFP, FOMC)
+- Correlação inversa com o Ibovespa: dólar sobe → índice cai
+- Acompanhar DXY (índice do dólar) para viés direcional
+- Fluxo de ordens institucionais move o mercado mais que o gráfico

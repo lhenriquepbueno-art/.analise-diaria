@@ -1,0 +1,68 @@
+﻿name: CI — Testes e Lint
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Instalar dependências
+        run: |
+          cd backend
+          pip install -r requirements.txt
+          pip install pytest pytest-asyncio pytest-cov httpx
+
+      - name: Lint com Ruff
+        run: |
+          pip install ruff
+          ruff check backend/app --select E,W,F --ignore E501
+
+      - name: Executar Testes
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY_TEST }}
+          ENVIRONMENT: testing
+        run: |
+          cd backend
+          pytest tests/ -v --cov=app --cov-report=xml --cov-report=term
+
+      - name: Upload Coverage
+        uses: codecov/codecov-action@v4
+        with:
+          file: backend/coverage.xml
+          fail_ci_if_error: false
+
+  build:
+    runs-on: ubuntu-latest
+    needs: test
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build Docker Image
+        run: |
+          cd backend
+          docker build -t trading-llm-api:${{ github.sha }} .
+          echo "✅ Build OK"
+
+      - name: Scan de Vulnerabilidades
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: "trading-llm-api:${{ github.sha }}"
+          format: "table"
+          exit-code: "1"
+          severity: "CRITICAL"

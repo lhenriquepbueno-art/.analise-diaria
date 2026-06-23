@@ -1,0 +1,36 @@
+﻿# ANÁLISE TÉCNICA PARA DAY TRADE
+
+## Médias Móveis Exponenciais (EMA)
+A EMA é um dos indicadores mais utilizados no day trade.
+- EMA 9: representa a tendência de curtíssimo prazo
+- EMA 21: representa a tendência de curto prazo
+- Cruzamento EMA9 acima EMA21 (Golden Cross): sinal de COMPRA
+- Cruzamento EMA9 abaixo EMA21 (Death Cross): sinal de VENDA
+- Preço acima de ambas as EMAs reforça tendência de ALTA
+- Preço abaixo de ambas as EMAs reforça tendência de BAIXA
+
+## RSI (Relative Strength Index)
+- RSI > 70: ativo sobrecomprado, atenção para reversão de BAIXA
+- RSI < 30: ativo sobrevendido, atenção para reversão de ALTA
+- RSI entre 40-60: zona neutra, sem sinal claro
+- Divergência bullish: preço cai mas RSI sobe → possível reversão de alta
+- Divergência bearish: preço sobe mas RSI cai → possível reversão de baixa
+
+## MACD
+- MACD cruzando Signal de baixo para cima: sinal de COMPRA
+- MACD cruzando Signal de cima para baixo: sinal de VENDA
+- Histograma crescendo positivo: momentum de alta aumentando
+- Histograma decrescendo: momentum perdendo força
+
+## Bandas de Bollinger
+- Preço tocando banda superior: possível sobrecompra ou breakout de alta
+- Preço tocando banda inferior: possível sobrevenda ou breakout de baixa
+- Bandas se contraindo (squeeze): acumulação de energia, movimento forte iminente
+- Bandas se expandindo: aumento de volatilidade, tendência em curso
+
+## Suporte e Resistência
+- Suporte: nível de preço onde a demanda historicamente supera a oferta
+- Resistência: nível onde a oferta historicamente supera a demanda
+- Rompimento de resistência com volume: sinal de COMPRA forte
+- Rompimento de suporte com volume: sinal de VENDA forte
+- Pullback ao suporte após rompimento: oportunidade de entrada

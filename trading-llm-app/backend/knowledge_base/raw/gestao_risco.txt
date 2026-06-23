@@ -1,0 +1,28 @@
+﻿# GESTÃO DE RISCO EM DAY TRADE
+
+## Regra de Ouro: Risco por Operação
+- Nunca arriscar mais de 1-2% do capital por operação
+- Sempre definir stop loss ANTES de entrar na operação
+- Relação mínima Risco/Retorno: 1:2 (arriscar 1 para ganhar 2)
+
+## Stop Loss
+- Stop técnico: abaixo do suporte mais próximo (compra) ou acima da resistência (venda)
+- Stop financeiro: limite máximo de perda diária (ex: 3% do capital)
+- Nunca mover o stop na direção contrária à operação
+
+## Take Profit (Alvo)
+- Alvo 1: relação 1:1.5 com o risco (parcial de 50%)
+- Alvo 2: relação 1:2 ou 1:3 com o risco
+- Após Alvo 1, mover stop para o breakeven (entrada)
+
+## Cálculo de Pontos Operacionais
+- Entrada Long: acima da máxima do candle de rompimento
+- Stop Long: abaixo da mínima do candle anterior ao rompimento
+- Entrada Short: abaixo da mínima do candle de rompimento
+- Stop Short: acima da máxima do candle anterior ao rompimento
+
+## Regras de Comportamento
+- Não operar nos primeiros 15 minutos do pregão (9h00 - 9h15)
+- Reduzir exposição 30 min antes de notícias importantes (FOMC, COPOM, NFP)
+- Máximo de 3 operações perdedoras consecutivas = parar o dia
+- Não fazer revenge trade após prejuízo
