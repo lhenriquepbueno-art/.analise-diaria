@@ -1,28 +1,58 @@
-﻿# GESTÃO DE RISCO EM DAY TRADE
+# GESTÃO DE RISCO EM DAY TRADE
 
 ## Regra de Ouro: Risco por Operação
 - Nunca arriscar mais de 1-2% do capital por operação
 - Sempre definir stop loss ANTES de entrar na operação
 - Relação mínima Risco/Retorno: 1:2 (arriscar 1 para ganhar 2)
+- Stop loss não é opcional — é parte da operação, não um plano B
+- Ao atingir perda máxima diária (ex: 3% do capital), encerrar o dia
 
 ## Stop Loss
 - Stop técnico: abaixo do suporte mais próximo (compra) ou acima da resistência (venda)
-- Stop financeiro: limite máximo de perda diária (ex: 3% do capital)
+- Stop financeiro: limite máximo de perda diária
 - Nunca mover o stop na direção contrária à operação
+- Stop baseado em ATR: usar 1.0x a 1.5x o ATR do período como distância mínima
+- Em WDOFUT: stop mínimo de 10 pontos (1 pip = R$ 10 por contrato)
+- Em WINFUT: stop mínimo de 200 pontos (1 ponto = R$ 0,20 por contrato mini)
 
 ## Take Profit (Alvo)
 - Alvo 1: relação 1:1.5 com o risco (parcial de 50%)
 - Alvo 2: relação 1:2 ou 1:3 com o risco
 - Após Alvo 1, mover stop para o breakeven (entrada)
+- Alvo definido antes da entrada, nunca durante a operação
+- Resistências históricas são alvos naturais — não forçar além delas
 
 ## Cálculo de Pontos Operacionais
 - Entrada Long: acima da máxima do candle de rompimento
 - Stop Long: abaixo da mínima do candle anterior ao rompimento
 - Entrada Short: abaixo da mínima do candle de rompimento
 - Stop Short: acima da máxima do candle anterior ao rompimento
+- Confirmar que a relação R/R é de pelo menos 1:1.5 antes de entrar
 
-## Regras de Comportamento
-- Não operar nos primeiros 15 minutos do pregão (9h00 - 9h15)
-- Reduzir exposição 30 min antes de notícias importantes (FOMC, COPOM, NFP)
-- Máximo de 3 operações perdedoras consecutivas = parar o dia
-- Não fazer revenge trade após prejuízo
+## Sizing de Posição
+- Fórmula: Contratos = (Capital * Risco%) / (Stop em pontos * Valor do ponto)
+- Exemplo WDOFUT: Capital R$ 50.000, risco 1%, stop 20 pts → 50000*0.01/(20*10) = 2,5 → 2 contratos
+- Exemplo WINFUT: Capital R$ 10.000, risco 1%, stop 300 pts → 10000*0.01/(300*0.20) = 1,67 → 1 contrato
+- Nunca aumentar o tamanho da posição durante sequência de perdas
+
+## Correlação entre WDOFUT e WINFUT
+- Dólar sobe → Ibovespa tende a cair (correlação negativa frequente)
+- Crise externa: dólar forte, bolsa fraca
+- Cenário de risco on (apetite): dólar cai, bolsa sobe
+- Operar ambos no mesmo sentido pode dobrar exposição ao mesmo risco
+- Monitorar DXY (índice do dólar) para contexto macro do WDOFUT
+
+## Horários de Alta Liquidez (B3)
+- 09h00-10h30: abertura — alta volatilidade, spreads maiores, cuidado com gap
+- 10h30-12h00: janela de maior liquidez e movimentos mais limpos
+- 12h00-13h30: almoço — volume cai, mercado errático, evitar novas entradas
+- 13h30-16h00: retomada de volume, influência do mercado americano (abertura NYSE)
+- 16h00-17h30: fechamento — volatilidade cresce, stops mais afastados
+- Melhores setups: entre 10h30 e 12h00, e entre 14h00 e 16h00
+
+## Erros Comuns a Evitar
+- Revenge trade: dobrar posição após perda para recuperar — proibido
+- FOMO (Fear of Missing Out): entrar tarde em movimento já extendido
+- Mover stop contra a posição: transformar perda pequena em catástrofe
+- Operar sem plano: saber antes de entrar onde está o stop e o alvo
+- Over-trading: qualidade de setups importa mais que quantidade de operações

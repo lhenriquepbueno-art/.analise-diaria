@@ -1,4 +1,4 @@
-﻿# ANÁLISE TÉCNICA PARA DAY TRADE
+# ANÁLISE TÉCNICA PARA DAY TRADE
 
 ## Médias Móveis Exponenciais (EMA)
 A EMA é um dos indicadores mais utilizados no day trade.
@@ -8,29 +8,58 @@ A EMA é um dos indicadores mais utilizados no day trade.
 - Cruzamento EMA9 abaixo EMA21 (Death Cross): sinal de VENDA
 - Preço acima de ambas as EMAs reforça tendência de ALTA
 - Preço abaixo de ambas as EMAs reforça tendência de BAIXA
+- EMA 9 e EMA 21 convergindo com ângulo ascendente: momentum comprador crescente
+- EMA 9 e EMA 21 divergindo após cruzamento: confirmação de tendência
 
 ## RSI (Relative Strength Index)
 - RSI > 70: ativo sobrecomprado, atenção para reversão de BAIXA
 - RSI < 30: ativo sobrevendido, atenção para reversão de ALTA
 - RSI entre 40-60: zona neutra, sem sinal claro
-- Divergência bullish: preço cai mas RSI sobe → possível reversão de alta
-- Divergência bearish: preço sobe mas RSI cai → possível reversão de baixa
+- Divergência bullish: preço cai mas RSI sobe — possível reversão de alta
+- Divergência bearish: preço sobe mas RSI cai — possível reversão de baixa
+- RSI cruzando 50 de baixo para cima: confirmação de tendência de alta em desenvolvimento
+- RSI cruzando 50 de cima para baixo: confirmação de tendência de baixa em desenvolvimento
+- Em ativos de alta volatilidade (WDOFUT), RSI 60-80 pode manter alta por mais tempo
 
 ## MACD
 - MACD cruzando Signal de baixo para cima: sinal de COMPRA
 - MACD cruzando Signal de cima para baixo: sinal de VENDA
 - Histograma crescendo positivo: momentum de alta aumentando
 - Histograma decrescendo: momentum perdendo força
+- Histograma virando de negativo para positivo: início de reversão altista
+- MACD e Signal convergindo: enfraquecimento do movimento atual
+- Sinal mais confiável quando acompanhado de volume acima da média
 
 ## Bandas de Bollinger
 - Preço tocando banda superior: possível sobrecompra ou breakout de alta
 - Preço tocando banda inferior: possível sobrevenda ou breakout de baixa
 - Bandas se contraindo (squeeze): acumulação de energia, movimento forte iminente
 - Bandas se expandindo: aumento de volatilidade, tendência em curso
+- Caminhada pela banda superior: tendência de alta forte, não vender cedo demais
+- Retorno à média (banda do meio): alvo comum após extensão
 
-## Suporte e Resistência
-- Suporte: nível de preço onde a demanda historicamente supera a oferta
-- Resistência: nível onde a oferta historicamente supera a demanda
-- Rompimento de resistência com volume: sinal de COMPRA forte
-- Rompimento de suporte com volume: sinal de VENDA forte
-- Pullback ao suporte após rompimento: oportunidade de entrada
+## ATR (Average True Range)
+- Mede a volatilidade média do ativo no período
+- ATR alto: mercado volátil, stops mais largos necessários
+- ATR baixo: mercado calmo, setups de breakout mais prováveis
+- Stop técnico recomendado: 1.0x a 1.5x o ATR do período
+- Alvo 1: 1.5x ATR do ponto de entrada
+- Alvo 2: 2.5x a 3.0x ATR do ponto de entrada
+- Para WDOFUT (5min): ATR típico varia entre 15 e 40 pontos
+- Para WINFUT (5min): ATR típico varia entre 200 e 600 pontos
+
+## Suportes e Resistências
+- Suporte: nível onde compradores historicamente superam vendedores
+- Resistência: nível onde vendedores historicamente superam compradores
+- Após rompimento confirmado, suporte vira resistência e vice-versa
+- Zonas de suporte/resistência com múltiplos toques são mais relevantes
+- Suportes/resistências de timeframes maiores (15min, 60min) têm mais peso
+- Volume alto no teste do suporte/resistência confirma a zona
+
+## Volumes e Perfil de Volume
+- Volume acima da média em rompimento: confirma a direção
+- Volume decrescente em tendência: sinal de exaustão
+- POC (Point of Control): preço com maior volume negociado — atua como ímã
+- VAH (Value Area High) e VAL (Value Area Low): limites da zona de valor
+- Preço acima do VAH com volume: força compradora institucional
+- Preço abaixo do VAL com volume: pressão vendedora institucional

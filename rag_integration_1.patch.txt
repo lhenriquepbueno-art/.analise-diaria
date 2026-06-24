@@ -1,0 +1,877 @@
+From f6d70b2d636781fc1b9a21755ec9b9056f808138 Mon Sep 17 00:00:00 2001
+From: lhenriquepbueno-art <lhenriquepbueno-art@users.noreply.github.com>
+Date: Wed, 24 Jun 2026 08:59:02 +0000
+Subject: [PATCH] =?UTF-8?q?feat(rag):=20integrar=20RAG=20ao=20pipeline=20d?=
+ =?UTF-8?q?e=20an=C3=A1lise=20LLM?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- llm_engine.py: generate() aceita rag_context como parâmetro;
+  contexto injetado no user_prompt antes de chamar Gemini/OpenAI
+- routes/analysis.py: inicializa RAGService singleton (_get_rag),
+  monta query semântica a partir do snapshot (_build_rag_query)
+  e passa contexto recuperado para o LLM; falhas do RAG são
+  silenciosas e não interrompem a análise
+- routes/knowledge.py: adiciona POST /rebuild (reconstrói vector
+  store em background e reseta singleton), corrige GET /query-test
+  para usar RAG real, GET /status retorna raw_files e estado do
+  vector store
+- knowledge_base/raw: expande os 3 arquivos existentes com conteúdo
+  operacional aprofundado; adiciona wdofut_winfut_operacional.txt
+  com setups, gestão de posição e contexto macro para WDOFUT/WINFUT
+---
+ .../backend/app/routes/analysis.py            | 189 ++++++++++++------
+ .../backend/app/routes/knowledge.py           | 172 ++++++++++++++--
+ .../backend/app/services/llm_engine.py        |  33 ++-
+ .../knowledge_base/raw/analise_tecnica.txt    |  47 ++++-
+ .../knowledge_base/raw/gestao_risco.txt       |  44 +++-
+ .../knowledge_base/raw/price_action.txt       |  54 ++++-
+ .../raw/wdofut_winfut_operacional.txt         |  80 ++++++++
+ 7 files changed, 508 insertions(+), 111 deletions(-)
+ create mode 100644 trading-llm-app/backend/knowledge_base/raw/wdofut_winfut_operacional.txt
+
+diff --git a/trading-llm-app/backend/app/routes/analysis.py b/trading-llm-app/backend/app/routes/analysis.py
+index 8918ff3..961d226 100644
+--- a/trading-llm-app/backend/app/routes/analysis.py
++++ b/trading-llm-app/backend/app/routes/analysis.py
+@@ -3,6 +3,7 @@ from app.models.schemas import AnalysisRequest, AnalysisResponse, MarketSnapshot
+ from app.services.market_data import MarketDataService
+ from app.services.technical import TechnicalAnalysisService
+ from app.services.llm_engine import LLMAnalysisEngine
++from app.services.rag_service import RAGService
+ from app.core.config import settings
+ from app.models.database import SessionLocal, AnalysisRecord
+ import logging
+@@ -13,78 +14,124 @@ router = APIRouter(prefix="/api/v1", tags=["Análise"])
+ logger = logging.getLogger(__name__)
+ 
+ 
++# ── RAG singleton (inicializado uma vez na primeira requisição) ────────────────
++
++_rag_service: RAGService | None = None
++
++
++def _get_rag() -> RAGService | None:
++    """
++    Retorna o RAGService singleton.
++    Retorna None silenciosamente se OPENAI_API_KEY não estiver configurada
++    ou se o vector store não existir — sem crashar a análise.
++    """
++    global _rag_service
++    if _rag_service is not None:
++        return _rag_service
++
++    if not settings.OPENAI_API_KEY:
++        logger.warning("RAG desativado: OPENAI_API_KEY não configurada.")
++        return None
++
++    try:
++        svc = RAGService(api_key=settings.OPENAI_API_KEY)
++        if svc.is_ready():
++            _rag_service = svc
++            logger.info("✅ RAGService inicializado e pronto.")
++        else:
++            logger.warning("⚠️ RAGService inicializado mas vector store não encontrado.")
++    except Exception as e:
++        logger.error(f"Erro ao inicializar RAGService: {e}")
++
++    return _rag_service
++
++
++def _build_rag_query(snapshot: MarketSnapshot) -> str:
++    """
++    Monta uma query semântica a partir do snapshot para busca no vector store.
++    Ex: "tendência de alta BRL=X RSI 58 EMA crossover MACD positivo"
++    """
++    trend_pt = {"ALTA": "tendência de alta", "BAIXA": "tendência de baixa"}.get(
++        snapshot.trend, "mercado lateral"
++    )
++    rsi_desc = (
++        "RSI sobrecomprado" if snapshot.rsi > 70
++        else "RSI sobrevendido" if snapshot.rsi < 30
++        else f"RSI neutro {snapshot.rsi:.0f}"
++    )
++    ema_desc = (
++        "EMA crossover altista" if snapshot.ema_9 > snapshot.ema_21
++        else "EMA crossover baixista"
++    )
++    macd_desc = (
++        "MACD positivo acima do sinal" if snapshot.macd > snapshot.macd_signal
++        else "MACD negativo abaixo do sinal"
++    )
++    return (
++        f"{trend_pt} {snapshot.ticker} {rsi_desc} {ema_desc} {macd_desc} "
++        f"day trade scalp estratégia operacional"
++    )
++
++
++# ── Extração de pontos operacionais do texto do LLM ───────────────────────────
++
+ def extract_operational_points(text: str, snapshot: MarketSnapshot):
+-    # Default values from snapshot just in case parsing fails
+-    entry = snapshot.current_price
+-    stop = snapshot.support[0] if snapshot.support else entry * 0.995
+-    t1 = snapshot.resistance[0] if snapshot.resistance else entry * 1.005
+-    t2 = snapshot.resistance[-1] if snapshot.resistance else entry * 1.012
++    entry      = snapshot.current_price
++    stop       = snapshot.support[0]      if snapshot.support     else entry * 0.995
++    t1         = snapshot.resistance[0]   if snapshot.resistance  else entry * 1.005
++    t2         = snapshot.resistance[-1]  if snapshot.resistance  else entry * 1.012
+     confidence = 75.0
+-    
++
+     try:
+-        # Normalize text by removing asterisks (bold markdown)
+         normalized = text.replace("**", "")
+-        
+-        # Extract entry price (e.g. Entrada: 5.1410)
++
+         entry_match = re.search(r'(?:Entrada|Entry):\s*([\d\.,]+)', normalized, re.IGNORECASE)
+         if entry_match:
+-            val_str = entry_match.group(1).replace(",", ".")
+-            try:
+-                entry = float(val_str)
+-            except ValueError:
+-                pass
+-            
+-        # Extract stop loss (e.g. Stop Loss: 5.0469)
++            try: entry = float(entry_match.group(1).replace(",", "."))
++            except ValueError: pass
++
+         stop_match = re.search(r'(?:Stop Loss|Stop):\s*([\d\.,]+)', normalized, re.IGNORECASE)
+         if stop_match:
+-            val_str = stop_match.group(1).replace(",", ".")
+-            try:
+-                stop = float(val_str)
+-            except ValueError:
+-                pass
+-            
+-        # Extract target 1 (e.g. Alvo 1: 5.0734)
++            try: stop = float(stop_match.group(1).replace(",", "."))
++            except ValueError: pass
++
+         t1_match = re.search(r'(?:Alvo 1|Target 1):\s*([\d\.,]+)', normalized, re.IGNORECASE)
+         if t1_match:
+-            val_str = t1_match.group(1).replace(",", ".")
+-            try:
+-                t1 = float(val_str)
+-            except ValueError:
+-                pass
+-            
+-        # Extract target 2 (e.g. Alvo 2: 5.1897)
++            try: t1 = float(t1_match.group(1).replace(",", "."))
++            except ValueError: pass
++
+         t2_match = re.search(r'(?:Alvo 2|Target 2):\s*([\d\.,]+)', normalized, re.IGNORECASE)
+         if t2_match:
+-            val_str = t2_match.group(1).replace(",", ".")
+-            try:
+-                t2 = float(val_str)
+-            except ValueError:
+-                pass
+-            
+-        # Extract confidence (e.g. 75% or Confiança: 75%)
+-        conf_section = re.search(r'(?:Confiança|Confidence|Confianca)[\s\S]*?(\d+)\s*%', normalized, re.IGNORECASE)
++            try: t2 = float(t2_match.group(1).replace(",", "."))
++            except ValueError: pass
++
++        conf_section = re.search(
++            r'(?:Confiança|Confidence|Confianca)[\s\S]*?(\d+)\s*%', normalized, re.IGNORECASE
++        )
+         if conf_section:
+             confidence = float(conf_section.group(1))
+         else:
+             conf_match = re.search(r'(\d+)\s*%', normalized)
+             if conf_match:
+                 confidence = float(conf_match.group(1))
++
+     except Exception as e:
+         logger.warning(f"Erro ao extrair pontos operacionais com regex: {e}")
+-        
++
+     return entry, stop, t1, t2, confidence
+ 
+ 
++# ── Endpoint principal ────────────────────────────────────────────────────────
++
+ @router.post("/analysis", response_model=AnalysisResponse)
+ async def get_analysis(request: AnalysisRequest):
+     try:
+-        market_svc = MarketDataService(
+-            ticker=request.ticker,
+-            interval=request.interval.value
+-        )
+-        df             = market_svc.fetch_ohlcv()
+-        current        = market_svc.get_current_price()
++        # 1. Dados de mercado
++        market_svc = MarketDataService(ticker=request.ticker, interval=request.interval.value)
++        df         = market_svc.fetch_ohlcv()
++        current    = market_svc.get_current_price()
+ 
++        # 2. Indicadores técnicos
+         ta_svc   = TechnicalAnalysisService(df)
+         snapshot = ta_svc.get_snapshot(
+             ticker        = current["ticker"],
+@@ -92,37 +139,48 @@ async def get_analysis(request: AnalysisRequest):
+             timestamp     = current["timestamp"]
+         )
+ 
++        # 3. RAG — recupera contexto relevante da base de conhecimento
++        rag_context = ""
++        rag = _get_rag()
++        if rag:
++            try:
++                query       = _build_rag_query(snapshot)
++                rag_context = rag.retrieve(query, k=4)
++                logger.info(f"RAG: contexto recuperado ({len(rag_context)} chars) para {snapshot.ticker}")
++            except Exception as e:
++                logger.warning(f"⚠️ RAG falhou silenciosamente: {e}")
++
++        # 4. LLM — análise com contexto RAG injetado
+         llm      = LLMAnalysisEngine(api_key=settings.GEMINI_API_KEY)
+-        analysis = llm.generate(snapshot)
++        analysis = llm.generate(snapshot, rag_context=rag_context)
+ 
+-        # Parse operational points
++        # 5. Extrai pontos operacionais da análise textual
+         entry, stop, t1, t2, confidence = extract_operational_points(analysis, snapshot)
+ 
+-        # Parse timestamp
++        # 6. Persiste no banco
+         try:
+             record_time = datetime.fromisoformat(snapshot.timestamp)
+         except Exception:
+             record_time = datetime.utcnow()
+ 
+-        # Save to database
+         db = SessionLocal()
+         record = AnalysisRecord(
+-            ticker=snapshot.ticker,
+-            interval=request.interval.value,
+-            timestamp=record_time,
+-            current_price=snapshot.current_price,
+-            ema_9=snapshot.ema_9,
+-            ema_21=snapshot.ema_21,
+-            rsi=snapshot.rsi,
+-            macd=snapshot.macd,
+-            trend_predicted=snapshot.trend,
+-            entry_price=entry,
+-            stop_loss=stop,
+-            target_1=t1,
+-            target_2=t2,
+-            confidence=confidence,
+-            analysis_text=analysis,
+-            evaluated=False
++            ticker           = snapshot.ticker,
++            interval         = request.interval.value,
++            timestamp        = record_time,
++            current_price    = snapshot.current_price,
++            ema_9            = snapshot.ema_9,
++            ema_21           = snapshot.ema_21,
++            rsi              = snapshot.rsi,
++            macd             = snapshot.macd,
++            trend_predicted  = snapshot.trend,
++            entry_price      = entry,
++            stop_loss        = stop,
++            target_1         = t1,
++            target_2         = t2,
++            confidence       = confidence,
++            analysis_text    = analysis,
++            evaluated        = False
+         )
+         db.add(record)
+         db.commit()
+@@ -144,6 +202,7 @@ async def get_analysis(request: AnalysisRequest):
+         logger.error(f"Erro inesperado: {e}", exc_info=True)
+         raise HTTPException(status_code=500, detail="Erro interno ao gerar análise.")
+ 
++
+ @router.get("/tickers", tags=["Utilitários"])
+ async def list_tickers():
+     return {
+diff --git a/trading-llm-app/backend/app/routes/knowledge.py b/trading-llm-app/backend/app/routes/knowledge.py
+index e95c47a..16d30a5 100644
+--- a/trading-llm-app/backend/app/routes/knowledge.py
++++ b/trading-llm-app/backend/app/routes/knowledge.py
+@@ -1,30 +1,141 @@
+-﻿from fastapi import APIRouter, UploadFile, File, HTTPException
+-import shutil, os
++from fastapi import APIRouter, UploadFile, File, HTTPException, BackgroundTasks
++from app.core.config import settings
++import shutil
++import os
++import logging
+ 
+ router = APIRouter(prefix="/api/v1/knowledge", tags=["Base de Conhecimento"])
+-RAW_DIR = "knowledge_base/raw"
++logger = logging.getLogger(__name__)
++
++RAW_DIR    = "knowledge_base/raw"
++VECTOR_DIR = "knowledge_base/vector_store"
++
++
++def _rebuild_vector_store():
++    """Reconstrói o vector store FAISS a partir dos arquivos em knowledge_base/raw/."""
++    from langchain_community.document_loaders import DirectoryLoader, TextLoader
++    from langchain.text_splitter import RecursiveCharacterTextSplitter
++    from langchain_openai import OpenAIEmbeddings
++    from langchain_community.vectorstores import FAISS
++
++    logger.info("🔄 Iniciando rebuild do vector store...")
++
++    loader = DirectoryLoader(
++        RAW_DIR,
++        glob="**/*.txt",
++        loader_cls=TextLoader,
++        loader_kwargs={"encoding": "utf-8"}
++    )
++    documents = loader.load()
++    logger.info(f"   📄 {len(documents)} documento(s) carregado(s)")
++
++    splitter = RecursiveCharacterTextSplitter(
++        chunk_size=800,
++        chunk_overlap=100,
++        separators=["\n\n", "\n", ".", " "]
++    )
++    chunks = splitter.split_documents(documents)
++    logger.info(f"   ✂️  {len(chunks)} chunks gerados")
++
++    embeddings = OpenAIEmbeddings(
++        api_key=settings.OPENAI_API_KEY,
++        model="text-embedding-3-small"
++    )
++    vector_store = FAISS.from_documents(chunks, embeddings)
++    os.makedirs(VECTOR_DIR, exist_ok=True)
++    vector_store.save_local(VECTOR_DIR)
++    logger.info(f"   ✅ Vector store salvo em: {VECTOR_DIR}")
++
++    # Invalida o singleton do RAG para recarregar na próxima análise
++    try:
++        from app.routes import analysis as analysis_route
++        analysis_route._rag_service = None
++        logger.info("   ♻️  Singleton RAG resetado — será recarregado na próxima análise.")
++    except Exception as e:
++        logger.warning(f"   ⚠️  Não foi possível resetar singleton RAG: {e}")
++
++    return len(documents), len(chunks)
++
+ 
+ @router.get("/status")
+ async def rag_status():
+-    """Verifica se o vector store RAG está pronto (Fallback de Teste)."""
++    """Retorna o estado atual do RAG e da base de conhecimento."""
++    if not settings.OPENAI_API_KEY:
++        return {
++            "rag_ready":   False,
++            "vector_path": VECTOR_DIR,
++            "message":     "⚠️ OPENAI_API_KEY não configurada — RAG desativado."
++        }
++
++    vector_exists = os.path.exists(VECTOR_DIR) and os.path.isdir(VECTOR_DIR)
++
++    raw_files = []
++    if os.path.exists(RAW_DIR):
++        raw_files = [f for f in os.listdir(RAW_DIR) if f.endswith(".txt")]
++
++    if not vector_exists:
++        return {
++            "rag_ready":   False,
++            "vector_path": VECTOR_DIR,
++            "raw_files":   raw_files,
++            "message":     "⚠️ Vector store não encontrado. Chame POST /rebuild para construir."
++        }
++
+     try:
+         from app.services.rag_service import RAGService
+-        from app.core.config import settings
+-        rag = RAGService(api_key=settings.OPENAI_API_KEY)
++        rag   = RAGService(api_key=settings.OPENAI_API_KEY)
+         ready = rag.is_ready()
+-    except Exception:
++    except Exception as e:
++        logger.error(f"Erro ao verificar RAG: {e}")
+         ready = False
+-        
++
+     return {
+         "rag_ready":   ready,
+-        "vector_path": "knowledge_base/vector_store",
+-        "message":     "✅ RAG operacional" if ready else "⚠️ RAG desativado localmente (Python 3.14)"
++        "vector_path": VECTOR_DIR,
++        "raw_files":   raw_files,
++        "message":     "✅ RAG operacional" if ready else "❌ Erro ao carregar vector store"
++    }
++
++
++@router.post("/rebuild")
++async def rebuild_knowledge_base(background_tasks: BackgroundTasks):
++    """
++    Reconstrói o vector store FAISS a partir dos arquivos em knowledge_base/raw/.
++    Requer OPENAI_API_KEY configurada (usada para gerar os embeddings).
++    Executa em background — retorna imediatamente.
++    """
++    if not settings.OPENAI_API_KEY:
++        raise HTTPException(
++            status_code=400,
++            detail="OPENAI_API_KEY não configurada. Impossível gerar embeddings."
++        )
++
++    if not os.path.exists(RAW_DIR) or not any(
++        f.endswith(".txt") for f in os.listdir(RAW_DIR)
++    ):
++        raise HTTPException(
++            status_code=400,
++            detail=f"Nenhum arquivo .txt encontrado em {RAW_DIR}. Faça upload primeiro."
++        )
++
++    background_tasks.add_task(_rebuild_vector_store)
++
++    raw_files = [f for f in os.listdir(RAW_DIR) if f.endswith(".txt")]
++    return {
++        "status":    "rebuilding",
++        "raw_files": raw_files,
++        "message":   "Rebuild iniciado em background. Consulte GET /status para verificar quando estiver pronto."
+     }
+ 
++
+ @router.post("/upload")
+ async def upload_document(file: UploadFile = File(...)):
++    """
++    Faz upload de um arquivo .txt para a base de conhecimento raw.
++    Após o upload, chame POST /rebuild para reindexar.
++    """
+     if not file.filename.endswith(".txt"):
+-        raise HTTPException(400, "Apenas arquivos .txt são suportados.")
++        raise HTTPException(status_code=400, detail="Apenas arquivos .txt são suportados.")
+ 
+     os.makedirs(RAW_DIR, exist_ok=True)
+     dest = os.path.join(RAW_DIR, file.filename)
+@@ -34,12 +145,39 @@ async def upload_document(file: UploadFile = File(...)):
+     return {
+         "status":  "uploaded",
+         "file":    file.filename,
+-        "message": "Arquivo salvo com sucesso localmente."
++        "path":    dest,
++        "message": "Arquivo salvo. Chame POST /rebuild para reindexar a base de conhecimento."
+     }
+ 
++
+ @router.get("/query-test")
+-async def test_rag_query(q: str = "tendência de alta EMA RSI"):
+-    return {
+-        "query": q, 
+-        "retrieved_context": "RAG indisponível no ambiente de teste local (Python 3.14)."
+-    }
++async def test_rag_query(q: str = "tendência de alta EMA RSI sobrecomprado"):
++    """
++    Testa a recuperação RAG com uma query livre.
++    Retorna os chunks recuperados do vector store.
++    """
++    if not settings.OPENAI_API_KEY:
++        raise HTTPException(
++            status_code=400,
++            detail="OPENAI_API_KEY não configurada."
++        )
++
++    try:
++        from app.services.rag_service import RAGService
++        rag = RAGService(api_key=settings.OPENAI_API_KEY)
++        if not rag.is_ready():
++            raise HTTPException(
++                status_code=503,
++                detail="Vector store não encontrado. Execute POST /rebuild primeiro."
++            )
++        context = rag.retrieve(q, k=4)
++        return {
++            "query":             q,
++            "retrieved_context": context,
++            "chars_retrieved":   len(context)
++        }
++    except HTTPException:
++        raise
++    except Exception as e:
++        logger.error(f"Erro no query-test: {e}", exc_info=True)
++        raise HTTPException(status_code=500, detail=str(e))
+diff --git a/trading-llm-app/backend/app/services/llm_engine.py b/trading-llm-app/backend/app/services/llm_engine.py
+index ce5f1ca..655b8a4 100644
+--- a/trading-llm-app/backend/app/services/llm_engine.py
++++ b/trading-llm-app/backend/app/services/llm_engine.py
+@@ -21,14 +21,14 @@ class LLMAnalysisEngine:
+     def __init__(self, api_key: str = None, openai_api_key: str = None):
+         self.gemini_key = api_key or settings.GEMINI_API_KEY
+         self.openai_key = openai_api_key or settings.OPENAI_API_KEY
+-        
++
+         self.gemini_client = None
+         if self.gemini_key:
+             try:
+                 self.gemini_client = genai.Client(api_key=self.gemini_key)
+             except Exception as e:
+                 logger.error(f"Erro ao inicializar Gemini Client: {e}")
+-                
++
+         self.openai_client = None
+         if self.openai_key:
+             try:
+@@ -36,8 +36,29 @@ class LLMAnalysisEngine:
+             except Exception as e:
+                 logger.error(f"Erro ao inicializar OpenAI Client: {e}")
+ 
+-    def generate(self, snapshot: MarketSnapshot) -> str:
+-        user_prompt = f"Analise os seguintes dados de mercado e forneça uma análise operacional completa:\n\n{json.dumps(snapshot.model_dump(), indent=2, default=str)}"
++    def _build_user_prompt(self, snapshot: MarketSnapshot, rag_context: str = "") -> str:
++        snapshot_json = json.dumps(snapshot.model_dump(), indent=2, default=str)
++
++        if rag_context and rag_context.strip():
++            context_block = (
++                "\n\n---\n"
++                "### Contexto da Base de Conhecimento (RAG)\n"
++                "Use as informações abaixo como referência adicional para enriquecer sua análise:\n\n"
++                f"{rag_context}\n"
++                "---\n"
++            )
++            logger.info("RAG context injetado no prompt do LLM.")
++        else:
++            context_block = ""
++
++        return (
++            "Analise os seguintes dados de mercado e forneça uma análise operacional completa:\n\n"
++            f"{snapshot_json}"
++            f"{context_block}"
++        )
++
++    def generate(self, snapshot: MarketSnapshot, rag_context: str = "") -> str:
++        user_prompt = self._build_user_prompt(snapshot, rag_context)
+ 
+         # 1. Tenta Gemini se configurado
+         if self.gemini_client:
+@@ -66,7 +87,7 @@ class LLMAnalysisEngine:
+                     model="gpt-4o-mini",
+                     messages=[
+                         {"role": "system", "content": SYSTEM_PROMPT},
+-                        {"role": "user", "content": user_prompt}
++                        {"role": "user",   "content": user_prompt}
+                     ],
+                     temperature=0.2,
+                     max_tokens=800
+@@ -100,4 +121,4 @@ O rompimento das resistências imediatas invalida o viés corretivo, disparando
+ 
+ ### 🧠 Nível de Confiança
+ 75% — Baseado puramente na leitura estrutural dos indicadores matemáticos locais.
+-""".strip()
+\ No newline at end of file
++""".strip()
+diff --git a/trading-llm-app/backend/knowledge_base/raw/analise_tecnica.txt b/trading-llm-app/backend/knowledge_base/raw/analise_tecnica.txt
+index dad2cfa..fca794a 100644
+--- a/trading-llm-app/backend/knowledge_base/raw/analise_tecnica.txt
++++ b/trading-llm-app/backend/knowledge_base/raw/analise_tecnica.txt
+@@ -1,4 +1,4 @@
+-﻿# ANÁLISE TÉCNICA PARA DAY TRADE
++# ANÁLISE TÉCNICA PARA DAY TRADE
+ 
+ ## Médias Móveis Exponenciais (EMA)
+ A EMA é um dos indicadores mais utilizados no day trade.
+@@ -8,29 +8,58 @@ A EMA é um dos indicadores mais utilizados no day trade.
+ - Cruzamento EMA9 abaixo EMA21 (Death Cross): sinal de VENDA
+ - Preço acima de ambas as EMAs reforça tendência de ALTA
+ - Preço abaixo de ambas as EMAs reforça tendência de BAIXA
++- EMA 9 e EMA 21 convergindo com ângulo ascendente: momentum comprador crescente
++- EMA 9 e EMA 21 divergindo após cruzamento: confirmação de tendência
+ 
+ ## RSI (Relative Strength Index)
+ - RSI > 70: ativo sobrecomprado, atenção para reversão de BAIXA
+ - RSI < 30: ativo sobrevendido, atenção para reversão de ALTA
+ - RSI entre 40-60: zona neutra, sem sinal claro
+-- Divergência bullish: preço cai mas RSI sobe → possível reversão de alta
+-- Divergência bearish: preço sobe mas RSI cai → possível reversão de baixa
++- Divergência bullish: preço cai mas RSI sobe — possível reversão de alta
++- Divergência bearish: preço sobe mas RSI cai — possível reversão de baixa
++- RSI cruzando 50 de baixo para cima: confirmação de tendência de alta em desenvolvimento
++- RSI cruzando 50 de cima para baixo: confirmação de tendência de baixa em desenvolvimento
++- Em ativos de alta volatilidade (WDOFUT), RSI 60-80 pode manter alta por mais tempo
+ 
+ ## MACD
+ - MACD cruzando Signal de baixo para cima: sinal de COMPRA
+ - MACD cruzando Signal de cima para baixo: sinal de VENDA
+ - Histograma crescendo positivo: momentum de alta aumentando
+ - Histograma decrescendo: momentum perdendo força
++- Histograma virando de negativo para positivo: início de reversão altista
++- MACD e Signal convergindo: enfraquecimento do movimento atual
++- Sinal mais confiável quando acompanhado de volume acima da média
+ 
+ ## Bandas de Bollinger
+ - Preço tocando banda superior: possível sobrecompra ou breakout de alta
+ - Preço tocando banda inferior: possível sobrevenda ou breakout de baixa
+ - Bandas se contraindo (squeeze): acumulação de energia, movimento forte iminente
+ - Bandas se expandindo: aumento de volatilidade, tendência em curso
++- Caminhada pela banda superior: tendência de alta forte, não vender cedo demais
++- Retorno à média (banda do meio): alvo comum após extensão
+ 
+-## Suporte e Resistência
+-- Suporte: nível de preço onde a demanda historicamente supera a oferta
+-- Resistência: nível onde a oferta historicamente supera a demanda
+-- Rompimento de resistência com volume: sinal de COMPRA forte
+-- Rompimento de suporte com volume: sinal de VENDA forte
+-- Pullback ao suporte após rompimento: oportunidade de entrada
++## ATR (Average True Range)
++- Mede a volatilidade média do ativo no período
++- ATR alto: mercado volátil, stops mais largos necessários
++- ATR baixo: mercado calmo, setups de breakout mais prováveis
++- Stop técnico recomendado: 1.0x a 1.5x o ATR do período
++- Alvo 1: 1.5x ATR do ponto de entrada
++- Alvo 2: 2.5x a 3.0x ATR do ponto de entrada
++- Para WDOFUT (5min): ATR típico varia entre 15 e 40 pontos
++- Para WINFUT (5min): ATR típico varia entre 200 e 600 pontos
++
++## Suportes e Resistências
++- Suporte: nível onde compradores historicamente superam vendedores
++- Resistência: nível onde vendedores historicamente superam compradores
++- Após rompimento confirmado, suporte vira resistência e vice-versa
++- Zonas de suporte/resistência com múltiplos toques são mais relevantes
++- Suportes/resistências de timeframes maiores (15min, 60min) têm mais peso
++- Volume alto no teste do suporte/resistência confirma a zona
++
++## Volumes e Perfil de Volume
++- Volume acima da média em rompimento: confirma a direção
++- Volume decrescente em tendência: sinal de exaustão
++- POC (Point of Control): preço com maior volume negociado — atua como ímã
++- VAH (Value Area High) e VAL (Value Area Low): limites da zona de valor
++- Preço acima do VAH com volume: força compradora institucional
++- Preço abaixo do VAL com volume: pressão vendedora institucional
+diff --git a/trading-llm-app/backend/knowledge_base/raw/gestao_risco.txt b/trading-llm-app/backend/knowledge_base/raw/gestao_risco.txt
+index 2f2a0b2..c16c763 100644
+--- a/trading-llm-app/backend/knowledge_base/raw/gestao_risco.txt
++++ b/trading-llm-app/backend/knowledge_base/raw/gestao_risco.txt
+@@ -1,28 +1,58 @@
+-﻿# GESTÃO DE RISCO EM DAY TRADE
++# GESTÃO DE RISCO EM DAY TRADE
+ 
+ ## Regra de Ouro: Risco por Operação
+ - Nunca arriscar mais de 1-2% do capital por operação
+ - Sempre definir stop loss ANTES de entrar na operação
+ - Relação mínima Risco/Retorno: 1:2 (arriscar 1 para ganhar 2)
++- Stop loss não é opcional — é parte da operação, não um plano B
++- Ao atingir perda máxima diária (ex: 3% do capital), encerrar o dia
+ 
+ ## Stop Loss
+ - Stop técnico: abaixo do suporte mais próximo (compra) ou acima da resistência (venda)
+-- Stop financeiro: limite máximo de perda diária (ex: 3% do capital)
++- Stop financeiro: limite máximo de perda diária
+ - Nunca mover o stop na direção contrária à operação
++- Stop baseado em ATR: usar 1.0x a 1.5x o ATR do período como distância mínima
++- Em WDOFUT: stop mínimo de 10 pontos (1 pip = R$ 10 por contrato)
++- Em WINFUT: stop mínimo de 200 pontos (1 ponto = R$ 0,20 por contrato mini)
+ 
+ ## Take Profit (Alvo)
+ - Alvo 1: relação 1:1.5 com o risco (parcial de 50%)
+ - Alvo 2: relação 1:2 ou 1:3 com o risco
+ - Após Alvo 1, mover stop para o breakeven (entrada)
++- Alvo definido antes da entrada, nunca durante a operação
++- Resistências históricas são alvos naturais — não forçar além delas
+ 
+ ## Cálculo de Pontos Operacionais
+ - Entrada Long: acima da máxima do candle de rompimento
+ - Stop Long: abaixo da mínima do candle anterior ao rompimento
+ - Entrada Short: abaixo da mínima do candle de rompimento
+ - Stop Short: acima da máxima do candle anterior ao rompimento
++- Confirmar que a relação R/R é de pelo menos 1:1.5 antes de entrar
+ 
+-## Regras de Comportamento
+-- Não operar nos primeiros 15 minutos do pregão (9h00 - 9h15)
+-- Reduzir exposição 30 min antes de notícias importantes (FOMC, COPOM, NFP)
+-- Máximo de 3 operações perdedoras consecutivas = parar o dia
+-- Não fazer revenge trade após prejuízo
++## Sizing de Posição
++- Fórmula: Contratos = (Capital * Risco%) / (Stop em pontos * Valor do ponto)
++- Exemplo WDOFUT: Capital R$ 50.000, risco 1%, stop 20 pts → 50000*0.01/(20*10) = 2,5 → 2 contratos
++- Exemplo WINFUT: Capital R$ 10.000, risco 1%, stop 300 pts → 10000*0.01/(300*0.20) = 1,67 → 1 contrato
++- Nunca aumentar o tamanho da posição durante sequência de perdas
++
++## Correlação entre WDOFUT e WINFUT
++- Dólar sobe → Ibovespa tende a cair (correlação negativa frequente)
++- Crise externa: dólar forte, bolsa fraca
++- Cenário de risco on (apetite): dólar cai, bolsa sobe
++- Operar ambos no mesmo sentido pode dobrar exposição ao mesmo risco
++- Monitorar DXY (índice do dólar) para contexto macro do WDOFUT
++
++## Horários de Alta Liquidez (B3)
++- 09h00-10h30: abertura — alta volatilidade, spreads maiores, cuidado com gap
++- 10h30-12h00: janela de maior liquidez e movimentos mais limpos
++- 12h00-13h30: almoço — volume cai, mercado errático, evitar novas entradas
++- 13h30-16h00: retomada de volume, influência do mercado americano (abertura NYSE)
++- 16h00-17h30: fechamento — volatilidade cresce, stops mais afastados
++- Melhores setups: entre 10h30 e 12h00, e entre 14h00 e 16h00
++
++## Erros Comuns a Evitar
++- Revenge trade: dobrar posição após perda para recuperar — proibido
++- FOMO (Fear of Missing Out): entrar tarde em movimento já extendido
++- Mover stop contra a posição: transformar perda pequena em catástrofe
++- Operar sem plano: saber antes de entrar onde está o stop e o alvo
++- Over-trading: qualidade de setups importa mais que quantidade de operações
+diff --git a/trading-llm-app/backend/knowledge_base/raw/price_action.txt b/trading-llm-app/backend/knowledge_base/raw/price_action.txt
+index 74aabf9..78c363b 100644
+--- a/trading-llm-app/backend/knowledge_base/raw/price_action.txt
++++ b/trading-llm-app/backend/knowledge_base/raw/price_action.txt
+@@ -1,25 +1,65 @@
+-﻿# PRICE ACTION E PADRÕES DE CANDLE
++# PRICE ACTION E PADRÕES DE CANDLE
+ 
+ ## Padrões de Reversão de Alta
+ - Martelo (Hammer): corpo pequeno no topo, sombra inferior longa — reversão de alta em suporte
+ - Engolfo de Alta: candle verde engole candle vermelho anterior — forte sinal de compra
+ - Morning Star: três candles, reversão após queda — compra confirmada no terceiro candle
+ - Pinbar de Alta: sombra inferior muito longa, fechamento próximo da máxima
++- Doji em suporte: indecisão em zona de compra — aguardar confirmação no próximo candle
++- Tweezer Bottom: duas mínimas iguais consecutivas — suporte duplo, compra acima da máxima
+ 
+ ## Padrões de Reversão de Baixa
+ - Shooting Star: corpo pequeno na base, sombra superior longa — reversão de baixa em resistência
+ - Engolfo de Baixa: candle vermelho engole candle verde anterior — forte sinal de venda
+ - Evening Star: três candles, reversão após alta — venda confirmada no terceiro candle
+ - Pinbar de Baixa: sombra superior muito longa, fechamento próximo da mínima
++- Doji em resistência: indecisão em zona de venda — aguardar confirmação no próximo candle
++- Tweezer Top: duas máximas iguais consecutivas — resistência dupla, venda abaixo da mínima
+ 
+ ## Padrões de Continuação
+ - Inside Bar: candle dentro do range do anterior — acumulação, esperar rompimento
+ - Three White Soldiers: três candles verdes consecutivos — forte tendência de alta
+ - Three Black Crows: três candles vermelhos consecutivos — forte tendência de baixa
++- Flag (bandeira): correção lateral após movimento forte — continuação na direção original
++- Pennant: correção em cunha após movimento forte — continuação esperada
+ 
+-## Dólar Futuro — Características Específicas
+-- Horário de maior liquidez: 9h15 - 11h00 e 14h30 - 17h00
+-- Impacto imediato de dados americanos (CPI, NFP, FOMC)
+-- Correlação inversa com o Ibovespa: dólar sobe → índice cai
+-- Acompanhar DXY (índice do dólar) para viés direcional
+-- Fluxo de ordens institucionais move o mercado mais que o gráfico
++## Dólar Futuro (WDOFUT) — Características Específicas
++- Contrato: USD/BRL futuro, vencimento mensal, código WDO + mês + ano
++- Tamanho: USD 10.000 por contrato (mini); valor do ponto: R$ 10,00
++- Tick mínimo: 0,5 ponto = R$ 5,00 por contrato
++- Horário: 09h00-18h00 (B3), com influência direta do mercado FX internacional
++- Correlação com DXY: alta do dólar americano tende a puxar o WDOFUT
++- Notícias que movem o WDOFUT: PTAX, ata do COPOM, payroll EUA, CPI EUA, falas do Fed
++- PTAX fechamento (13h00): ponto crítico de volatilidade intradía
++- Melhor timeframe para day trade: 5 minutos com confirmação no 15 minutos
++
++## Índice Futuro (WINFUT) — Características Específicas
++- Contrato: Ibovespa futuro mini, código WIN + mês + ano
++- Tamanho: R$ 0,20 por ponto (mini); um movimento de 1.000 pts = R$ 200 por contrato
++- Tick mínimo: 5 pontos = R$ 1,00 por contrato
++- Horário: 09h00-18h15 (B3)
++- Altamente correlacionado com S&P 500 (ES1) e USDBRL
++- Notícias que movem o WINFUT: ata Copom, IPCA, PIB, abertura das bolsas americanas
++- Abertura dos EUA (10h30 Brasília): maior impacto de volatilidade no WINFUT
++- Melhor timeframe para day trade: 5 minutos com contexto no 60 minutos
++
++## Estrutura de Mercado (Market Structure)
++- HH (Higher High) + HL (Higher Low): estrutura de alta confirmada
++- LH (Lower High) + LL (Lower Low): estrutura de baixa confirmada
++- Break of Structure (BOS): rompimento da estrutura — mudança de tendência
++- Choch (Change of Character): primeiro sinal de reversão, antes do BOS
++- Swing High: máxima relevante que o preço ainda não ultrapassou
++- Swing Low: mínima relevante que o preço ainda não perdeu
++
++## Zonas de Liquidez
++- Above previous highs: onde stops de vendedores estão concentrados
++- Below previous lows: onde stops de compradores estão concentrados
++- Institucionais frequentemente empurram o preço para essas zonas antes de reverter
++- Equal Highs/Lows: zonas com alta probabilidade de varredura de liquidez
++- FVG (Fair Value Gap): lacunas de preço em movimentos rápidos — tendem a ser preenchidas
++
++## Confluência de Fatores (maior probabilidade)
++- Sinal de reversão de candle + suporte/resistência técnica + RSI extremo → alta probabilidade
++- EMA crossover + volume acima da média + padrão de candle → entrada de alta qualidade
++- Breakout de consolidação (inside bar) + MACD cruzando + volume crescente → setup de força
++- Nunca operar um único sinal isolado — buscar 2 a 3 confluências mínimas
+diff --git a/trading-llm-app/backend/knowledge_base/raw/wdofut_winfut_operacional.txt b/trading-llm-app/backend/knowledge_base/raw/wdofut_winfut_operacional.txt
+new file mode 100644
+index 0000000..ff941e2
+--- /dev/null
++++ b/trading-llm-app/backend/knowledge_base/raw/wdofut_winfut_operacional.txt
+@@ -0,0 +1,80 @@
++# ESTRATÉGIAS OPERACIONAIS — WDOFUT E WINFUT
++
++## Setup EMA 9/21 com RSI (Estratégia Principal)
++Condições para COMPRA:
++1. EMA 9 cruzou EMA 21 de baixo para cima (Golden Cross)
++2. Preço acima de ambas as EMAs
++3. RSI entre 50-65 (momentum crescente, não sobrecomprado)
++4. MACD acima do sinal com histograma positivo e crescendo
++5. Entrada: na abertura do candle após o cruzamento confirmado
++6. Stop: abaixo da EMA 21 (ou mínima do candle de cruzamento)
++7. Alvo 1: 1.5x o risco; Alvo 2: 2.5x o risco
++
++Condições para VENDA:
++1. EMA 9 cruzou EMA 21 de cima para baixo (Death Cross)
++2. Preço abaixo de ambas as EMAs
++3. RSI entre 35-50 (momentum decrescente, não sobrevendido)
++4. MACD abaixo do sinal com histograma negativo e decrescendo
++5. Entrada: na abertura do candle após o cruzamento confirmado
++6. Stop: acima da EMA 21 (ou máxima do candle de cruzamento)
++7. Alvo 1: 1.5x o risco; Alvo 2: 2.5x o risco
++
++## Setup de Rompimento de Suporte/Resistência
++- Identificar zona de consolidação com pelo menos 3 toques
++- Aguardar candle de rompimento com fechamento fora da zona
++- Confirmar volume acima da média no candle de rompimento
++- Entrar no candle seguinte ao rompimento
++- Stop: reentrada na zona rompida (invalidação do breakout)
++- Alvo: projeção da amplitude da consolidação a partir do rompimento
++
++## Setup de Reversão em Extremos (Contra-tendência)
++- Usar apenas em zonas de suporte/resistência históricos relevantes
++- RSI abaixo de 30 para reversão de alta, acima de 70 para reversão de baixa
++- Aguardar padrão de candle confirmatório (engolfo, pinbar, martelo)
++- Stop: além da mínima/máxima do candle de reversão + 1 tick
++- Alvo: retorno à EMA 21 no mínimo (R/R mínimo 1:1.5)
++- Cuidado: em tendência forte, sobrecompra/sobrevenda pode se manter
++
++## Gestão de Posição Intradía
++- Parcial no Alvo 1 (50% da posição): garante lucro e reduz pressão psicológica
++- Mover stop para breakeven após parcial no Alvo 1
++- Deixar restante rodar até Alvo 2 ou até o fim do período operacional
++- Encerrar todas as posições antes do fechamento (18h00 no WDOFUT)
++- Não carregar posição de WDOFUT para o dia seguinte (risco overnight de câmbio)
++
++## Análise de Contexto Macro para WDOFUT
++- Verificar DXY (índice do dólar americano) — correlação direta
++- Verificar spread BRL vs outros emergentes (CLP, COP, MXN)
++- CDS Brasil (risco-país) em alta: dólar tende a subir
++- Notas do Tesouro americano (yields): alta de juros EUA → dólar mais forte
++- Agenda econômica do dia: PTAX, dados de emprego EUA, decisões do Fed
++- Reuniões do COPOM (Selic): impacto direto no câmbio e no Ibovespa
++
++## Análise de Contexto Macro para WINFUT
++- S&P 500 futuros (ES): correlação positiva forte com WINFUT
++- Ibovespa spot (^BVSP no yfinance): referência de tendência do índice
++- Commodities: petróleo (Petrobras), minério de ferro (Vale) impactam o índice
++- Fluxo estrangeiro: dólar caindo + commodities subindo = cenário favorável ao IBOV
++- IPCA acima do esperado: pressão vendedora no IBOV (juros podem subir)
++- PIB acima do esperado: pressão compradora no IBOV
++
++## Filtros de Qualidade de Setup
++Alta probabilidade (operar):
++- 3 ou mais confluências técnicas alinhadas
++- Contexto macro no mesmo sentido da operação
++- Volume acima da média no setup
++- Horário de alta liquidez (10h30-12h00 ou 14h00-16h00)
++
++Baixa probabilidade (evitar):
++- Setup contra tendência do timeframe maior (60min, diário)
++- Menos de 2 confluências técnicas
++- Horário de almoço (12h00-13h30)
++- Dias de grande incerteza macro (atas do Fed, eleições, dados relevantes)
++- Volume abaixo da média na consolidação
++
++## Registro e Avaliação de Operações
++- Anotar: ticker, data/hora, timeframe, setup utilizado, entrada, stop, alvos
++- Anotar: resultado (ganho/perda), pontuação do setup (1-5), observações
++- Revisar semanalmente: win rate por setup, by horário, por direção
++- Abandonar setups com win rate < 40% após 20+ operações
++- Aumentar exposição em setups com win rate > 60% e R/R > 1:2
+-- 
+2.43.0
+

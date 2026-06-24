@@ -1,0 +1,80 @@
+# ESTRATÉGIAS OPERACIONAIS — WDOFUT E WINFUT
+
+## Setup EMA 9/21 com RSI (Estratégia Principal)
+Condições para COMPRA:
+1. EMA 9 cruzou EMA 21 de baixo para cima (Golden Cross)
+2. Preço acima de ambas as EMAs
+3. RSI entre 50-65 (momentum crescente, não sobrecomprado)
+4. MACD acima do sinal com histograma positivo e crescendo
+5. Entrada: na abertura do candle após o cruzamento confirmado
+6. Stop: abaixo da EMA 21 (ou mínima do candle de cruzamento)
+7. Alvo 1: 1.5x o risco; Alvo 2: 2.5x o risco
+
+Condições para VENDA:
+1. EMA 9 cruzou EMA 21 de cima para baixo (Death Cross)
+2. Preço abaixo de ambas as EMAs
+3. RSI entre 35-50 (momentum decrescente, não sobrevendido)
+4. MACD abaixo do sinal com histograma negativo e decrescendo
+5. Entrada: na abertura do candle após o cruzamento confirmado
+6. Stop: acima da EMA 21 (ou máxima do candle de cruzamento)
+7. Alvo 1: 1.5x o risco; Alvo 2: 2.5x o risco
+
+## Setup de Rompimento de Suporte/Resistência
+- Identificar zona de consolidação com pelo menos 3 toques
+- Aguardar candle de rompimento com fechamento fora da zona
+- Confirmar volume acima da média no candle de rompimento
+- Entrar no candle seguinte ao rompimento
+- Stop: reentrada na zona rompida (invalidação do breakout)
+- Alvo: projeção da amplitude da consolidação a partir do rompimento
+
+## Setup de Reversão em Extremos (Contra-tendência)
+- Usar apenas em zonas de suporte/resistência históricos relevantes
+- RSI abaixo de 30 para reversão de alta, acima de 70 para reversão de baixa
+- Aguardar padrão de candle confirmatório (engolfo, pinbar, martelo)
+- Stop: além da mínima/máxima do candle de reversão + 1 tick
+- Alvo: retorno à EMA 21 no mínimo (R/R mínimo 1:1.5)
+- Cuidado: em tendência forte, sobrecompra/sobrevenda pode se manter
+
+## Gestão de Posição Intradía
+- Parcial no Alvo 1 (50% da posição): garante lucro e reduz pressão psicológica
+- Mover stop para breakeven após parcial no Alvo 1
+- Deixar restante rodar até Alvo 2 ou até o fim do período operacional
+- Encerrar todas as posições antes do fechamento (18h00 no WDOFUT)
+- Não carregar posição de WDOFUT para o dia seguinte (risco overnight de câmbio)
+
+## Análise de Contexto Macro para WDOFUT
+- Verificar DXY (índice do dólar americano) — correlação direta
+- Verificar spread BRL vs outros emergentes (CLP, COP, MXN)
+- CDS Brasil (risco-país) em alta: dólar tende a subir
+- Notas do Tesouro americano (yields): alta de juros EUA → dólar mais forte
+- Agenda econômica do dia: PTAX, dados de emprego EUA, decisões do Fed
+- Reuniões do COPOM (Selic): impacto direto no câmbio e no Ibovespa
+
+## Análise de Contexto Macro para WINFUT
+- S&P 500 futuros (ES): correlação positiva forte com WINFUT
+- Ibovespa spot (^BVSP no yfinance): referência de tendência do índice
+- Commodities: petróleo (Petrobras), minério de ferro (Vale) impactam o índice
+- Fluxo estrangeiro: dólar caindo + commodities subindo = cenário favorável ao IBOV
+- IPCA acima do esperado: pressão vendedora no IBOV (juros podem subir)
+- PIB acima do esperado: pressão compradora no IBOV
+
+## Filtros de Qualidade de Setup
+Alta probabilidade (operar):
+- 3 ou mais confluências técnicas alinhadas
+- Contexto macro no mesmo sentido da operação
+- Volume acima da média no setup
+- Horário de alta liquidez (10h30-12h00 ou 14h00-16h00)
+
+Baixa probabilidade (evitar):
+- Setup contra tendência do timeframe maior (60min, diário)
+- Menos de 2 confluências técnicas
+- Horário de almoço (12h00-13h30)
+- Dias de grande incerteza macro (atas do Fed, eleições, dados relevantes)
+- Volume abaixo da média na consolidação
+
+## Registro e Avaliação de Operações
+- Anotar: ticker, data/hora, timeframe, setup utilizado, entrada, stop, alvos
+- Anotar: resultado (ganho/perda), pontuação do setup (1-5), observações
+- Revisar semanalmente: win rate por setup, by horário, por direção
+- Abandonar setups com win rate < 40% após 20+ operações
+- Aumentar exposição em setups com win rate > 60% e R/R > 1:2

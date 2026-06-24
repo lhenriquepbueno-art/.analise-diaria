@@ -21,14 +21,14 @@ class LLMAnalysisEngine:
     def __init__(self, api_key: str = None, openai_api_key: str = None):
         self.gemini_key = api_key or settings.GEMINI_API_KEY
         self.openai_key = openai_api_key or settings.OPENAI_API_KEY
-        
+
         self.gemini_client = None
         if self.gemini_key:
             try:
                 self.gemini_client = genai.Client(api_key=self.gemini_key)
             except Exception as e:
                 logger.error(f"Erro ao inicializar Gemini Client: {e}")
-                
+
         self.openai_client = None
         if self.openai_key:
             try:
@@ -36,8 +36,29 @@ class LLMAnalysisEngine:
             except Exception as e:
                 logger.error(f"Erro ao inicializar OpenAI Client: {e}")
 
-    def generate(self, snapshot: MarketSnapshot) -> str:
-        user_prompt = f"Analise os seguintes dados de mercado e forneça uma análise operacional completa:\n\n{json.dumps(snapshot.model_dump(), indent=2, default=str)}"
+    def _build_user_prompt(self, snapshot: MarketSnapshot, rag_context: str = "") -> str:
+        snapshot_json = json.dumps(snapshot.model_dump(), indent=2, default=str)
+
+        if rag_context and rag_context.strip():
+            context_block = (
+                "\n\n---\n"
+                "### Contexto da Base de Conhecimento (RAG)\n"
+                "Use as informações abaixo como referência adicional para enriquecer sua análise:\n\n"
+                f"{rag_context}\n"
+                "---\n"
+            )
+            logger.info("RAG context injetado no prompt do LLM.")
+        else:
+            context_block = ""
+
+        return (
+            "Analise os seguintes dados de mercado e forneça uma análise operacional completa:\n\n"
+            f"{snapshot_json}"
+            f"{context_block}"
+        )
+
+    def generate(self, snapshot: MarketSnapshot, rag_context: str = "") -> str:
+        user_prompt = self._build_user_prompt(snapshot, rag_context)
 
         # 1. Tenta Gemini se configurado
         if self.gemini_client:
@@ -66,7 +87,7 @@ class LLMAnalysisEngine:
                     model="gpt-4o-mini",
                     messages=[
                         {"role": "system", "content": SYSTEM_PROMPT},
-                        {"role": "user", "content": user_prompt}
+                        {"role": "user",   "content": user_prompt}
                     ],
                     temperature=0.2,
                     max_tokens=800

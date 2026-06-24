@@ -1,25 +1,65 @@
-﻿# PRICE ACTION E PADRÕES DE CANDLE
+# PRICE ACTION E PADRÕES DE CANDLE
 
 ## Padrões de Reversão de Alta
 - Martelo (Hammer): corpo pequeno no topo, sombra inferior longa — reversão de alta em suporte
 - Engolfo de Alta: candle verde engole candle vermelho anterior — forte sinal de compra
 - Morning Star: três candles, reversão após queda — compra confirmada no terceiro candle
 - Pinbar de Alta: sombra inferior muito longa, fechamento próximo da máxima
+- Doji em suporte: indecisão em zona de compra — aguardar confirmação no próximo candle
+- Tweezer Bottom: duas mínimas iguais consecutivas — suporte duplo, compra acima da máxima
 
 ## Padrões de Reversão de Baixa
 - Shooting Star: corpo pequeno na base, sombra superior longa — reversão de baixa em resistência
 - Engolfo de Baixa: candle vermelho engole candle verde anterior — forte sinal de venda
 - Evening Star: três candles, reversão após alta — venda confirmada no terceiro candle
 - Pinbar de Baixa: sombra superior muito longa, fechamento próximo da mínima
+- Doji em resistência: indecisão em zona de venda — aguardar confirmação no próximo candle
+- Tweezer Top: duas máximas iguais consecutivas — resistência dupla, venda abaixo da mínima
 
 ## Padrões de Continuação
 - Inside Bar: candle dentro do range do anterior — acumulação, esperar rompimento
 - Three White Soldiers: três candles verdes consecutivos — forte tendência de alta
 - Three Black Crows: três candles vermelhos consecutivos — forte tendência de baixa
+- Flag (bandeira): correção lateral após movimento forte — continuação na direção original
+- Pennant: correção em cunha após movimento forte — continuação esperada
 
-## Dólar Futuro — Características Específicas
-- Horário de maior liquidez: 9h15 - 11h00 e 14h30 - 17h00
-- Impacto imediato de dados americanos (CPI, NFP, FOMC)
-- Correlação inversa com o Ibovespa: dólar sobe → índice cai
-- Acompanhar DXY (índice do dólar) para viés direcional
-- Fluxo de ordens institucionais move o mercado mais que o gráfico
+## Dólar Futuro (WDOFUT) — Características Específicas
+- Contrato: USD/BRL futuro, vencimento mensal, código WDO + mês + ano
+- Tamanho: USD 10.000 por contrato (mini); valor do ponto: R$ 10,00
+- Tick mínimo: 0,5 ponto = R$ 5,00 por contrato
+- Horário: 09h00-18h00 (B3), com influência direta do mercado FX internacional
+- Correlação com DXY: alta do dólar americano tende a puxar o WDOFUT
+- Notícias que movem o WDOFUT: PTAX, ata do COPOM, payroll EUA, CPI EUA, falas do Fed
+- PTAX fechamento (13h00): ponto crítico de volatilidade intradía
+- Melhor timeframe para day trade: 5 minutos com confirmação no 15 minutos
+
+## Índice Futuro (WINFUT) — Características Específicas
+- Contrato: Ibovespa futuro mini, código WIN + mês + ano
+- Tamanho: R$ 0,20 por ponto (mini); um movimento de 1.000 pts = R$ 200 por contrato
+- Tick mínimo: 5 pontos = R$ 1,00 por contrato
+- Horário: 09h00-18h15 (B3)
+- Altamente correlacionado com S&P 500 (ES1) e USDBRL
+- Notícias que movem o WINFUT: ata Copom, IPCA, PIB, abertura das bolsas americanas
+- Abertura dos EUA (10h30 Brasília): maior impacto de volatilidade no WINFUT
+- Melhor timeframe para day trade: 5 minutos com contexto no 60 minutos
+
+## Estrutura de Mercado (Market Structure)
+- HH (Higher High) + HL (Higher Low): estrutura de alta confirmada
+- LH (Lower High) + LL (Lower Low): estrutura de baixa confirmada
+- Break of Structure (BOS): rompimento da estrutura — mudança de tendência
+- Choch (Change of Character): primeiro sinal de reversão, antes do BOS
+- Swing High: máxima relevante que o preço ainda não ultrapassou
+- Swing Low: mínima relevante que o preço ainda não perdeu
+
+## Zonas de Liquidez
+- Above previous highs: onde stops de vendedores estão concentrados
+- Below previous lows: onde stops de compradores estão concentrados
+- Institucionais frequentemente empurram o preço para essas zonas antes de reverter
+- Equal Highs/Lows: zonas com alta probabilidade de varredura de liquidez
+- FVG (Fair Value Gap): lacunas de preço em movimentos rápidos — tendem a ser preenchidas
+
+## Confluência de Fatores (maior probabilidade)
+- Sinal de reversão de candle + suporte/resistência técnica + RSI extremo → alta probabilidade
+- EMA crossover + volume acima da média + padrão de candle → entrada de alta qualidade
+- Breakout de consolidação (inside bar) + MACD cruzando + volume crescente → setup de força
+- Nunca operar um único sinal isolado — buscar 2 a 3 confluências mínimas
